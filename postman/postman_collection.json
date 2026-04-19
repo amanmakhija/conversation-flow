@@ -1,0 +1,169 @@
+{
+  "info": {
+    "name": "Conversation Flow Engine API",
+    "_postman_id": "c1a9b7f2-9d8a-4e2e-b123-abcdef123456",
+    "description": "API collection for testing conversation flow backend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000/api/v1"
+    },
+    {
+      "key": "userId",
+      "value": "507f1f77bcf86cd799439011"
+    },
+    {
+      "key": "moduleSlug",
+      "value": "onboarding"
+    },
+    {
+      "key": "questionSlug",
+      "value": "role"
+    }
+  ],
+  "item": [
+    {
+      "name": "Start Module",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"moduleSlug\": \"{{moduleSlug}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations/start",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "start"]
+        }
+      }
+    },
+    {
+      "name": "Get Current Question",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/conversations/current?userId={{userId}}",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "current"],
+          "query": [
+            {
+              "key": "userId",
+              "value": "{{userId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Answer Question",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"optionKey\": \"developer\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations/answer",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "answer"]
+        }
+      }
+    },
+    {
+      "name": "Go Back",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations/back",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "back"]
+        }
+      }
+    },
+    {
+      "name": "Deep Link",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/conversations/deep-link?userId={{userId}}&moduleSlug={{moduleSlug}}&questionSlug={{questionSlug}}",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "deep-link"],
+          "query": [
+            {
+              "key": "userId",
+              "value": "{{userId}}"
+            },
+            {
+              "key": "moduleSlug",
+              "value": "{{moduleSlug}}"
+            },
+            {
+              "key": "questionSlug",
+              "value": "{{questionSlug}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get History",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/conversations/history?userId={{userId}}&page=1&limit=10",
+          "host": ["{{base_url}}"],
+          "path": ["conversations", "history"],
+          "query": [
+            {
+              "key": "userId",
+              "value": "{{userId}}"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "http://localhost:3000/health",
+          "host": ["http://localhost:3000"],
+          "path": ["health"]
+        }
+      }
+    }
+  ]
+}

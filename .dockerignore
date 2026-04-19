@@ -1,0 +1,13 @@
+node_modules
+dist
+logs
+.env
+.git
+.gitignore
+*.md
+tests
+docker
+docker-compose.yml
+Dockerfile*
+.env*
+*.zip
