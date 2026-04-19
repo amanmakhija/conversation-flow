@@ -1,7 +1,7 @@
 # Conversation Flow Engine (TypeScript)
 
 A production-quality backend for a **modular conversation flow system** built with
-**Node.js + Express + TypeScript + MongoDB (Mongoose)**.
+**Node.js + Express + TypeScript + MongoDB (Mongoose)** — fully containerised with Docker.
 
 ---
 
@@ -13,8 +13,9 @@ A production-quality backend for a **modular conversation flow system** built wi
 - [Design Decisions](#design-decisions)
 - [Edge Case Handling](#edge-case-handling)
 - [Project Structure](#project-structure)
-- [Running the Project](#running-the-project)
-- [API Testing (Postman Collection)](#api-testing)
+- [Running with Docker](#running-with-docker)
+- [Running Locally (without Docker)](#running-locally-without-docker)
+- [API Testing](#api-testing)
 
 ---
 
@@ -103,7 +104,7 @@ Start or re-enter a module.
 
 ```json
 // Request
-{ "userId": "user_abc", "moduleSlug": "onboarding" }
+{ "userId": "507f1f77bcf86cd799439011", "moduleSlug": "onboarding" }
 
 // Response
 {
@@ -129,22 +130,22 @@ Start or re-enter a module.
 
 ### `GET /api/v1/conversations/current?userId=user_abc`
 
-Get current question without modifying state.
+Get the current question without modifying state.
 
 ### `POST /api/v1/conversations/answer`
 
-Submit an answer.
+Submit an answer to the current question.
 
 ```json
 // Request
-{ "userId": "user_abc", "optionKey": "developer" }
+{ "userId": "507f1f77bcf86cd799439011", "optionKey": "developer" }
 
 // Response — normal navigation
 {
   "data": {
     "message": "Answer recorded.",
     "isTerminal": false,
-    "nextQuestion": { "slug": "language", ... },
+    "nextQuestion": { "slug": "language", "..." : "..." },
     "contextWasReset": true
   }
 }
@@ -163,7 +164,7 @@ Submit an answer.
 
 Resolve a deep link.
 
-- Valid link → returns question, `isDeepLinkValid: true`
+- Valid link → returns the question, `isDeepLinkValid: true`
 - Stale link → returns current active question, `isDeepLinkValid: false`, `warning` field set
 
 Always returns HTTP 200 — client reads `isDeepLinkValid` flag rather than handling 404.
@@ -173,7 +174,7 @@ Always returns HTTP 200 — client reads `isDeepLinkValid` flag rather than hand
 Go back to the previous question. Reads history; never deletes it.
 
 ```json
-{ "userId": "user_abc" }
+{ "userId": "507f1f77bcf86cd799439011" }
 ```
 
 ### `GET /api/v1/conversations/history?userId=u&page=1&limit=20`
@@ -182,12 +183,10 @@ Paginated conversation history in chronological order.
 
 ### `GET /health`
 
-Returns the health status.
+Returns server health status.
 
 ```json
-{
-  "status": "ok"
-}
+{ "status": "ok", "timestamp": "2026-04-19T10:00:00.000Z" }
 ```
 
 ---
@@ -201,12 +200,6 @@ without breaking client integrations; option selection is unambiguous.
 **Why `moduleStack` instead of full history replay for go-back?**
 Replaying history to find the previous module is O(n) and requires re-running flow logic.
 `moduleStack` records entry points at switch time — O(1) lookup.
-
-**Why is goBack implemented as an undo operation?**
-goBack is designed as an "undo last answer" operation rather than strict navigation.
-This allows users to reverse decisions, including the first answer, which returns them
-to the module entry point. This model provides a more intuitive user experience while
-preserving a fully immutable audit trail.
 
 **Why is `isCheckpoint` a question property, not an option property?**
 A checkpoint is a flow milestone (e.g. "identity confirmed"), not the consequence of one
@@ -238,7 +231,7 @@ no magic strings scattered across the codebase.
 | Terminal option (null destinations)                | 200 `isTerminal: true`                                      | —                    |
 | Answer with no active session                      | 400                                                         | `NO_ACTIVE_SESSION`  |
 | Go back with 0 history                             | 400                                                         | `NO_HISTORY`         |
-| Go back with 1 history                             | Returns to module entry                                     |
+| Go back with 1 history entry                       | 200 → returns module entry question                         | —                    |
 | Stale deep link                                    | 200 with fallback + `isDeepLinkValid: false`                | `STALE_DEEP_LINK`    |
 | Deep link to nonexistent question                  | 404                                                         | `QUESTION_NOT_FOUND` |
 | Both `nextQuestionId` + `nextModuleSlug` on option | Schema pre-save throws                                      | —                    |
@@ -250,18 +243,21 @@ no magic strings scattered across the codebase.
 
 ```
 conversation-flow-ts/
+├── docker/
+│   ├── mongo-init.js         ← creates least-privilege app DB user on first start
+│   └── mongod.conf           ← MongoDB config (suppresses verbose log noise)
 ├── src/
 │   ├── app.ts
 │   ├── server.ts
 │   ├── types/
-│   │   └── index.ts              ← all shared interfaces + ErrorCode enum
+│   │   └── index.ts          ← all shared interfaces + ErrorCode enum
 │   ├── config/
 │   │   └── database.ts
 │   ├── controllers/
 │   │   ├── conversationController.ts
 │   │   └── adminController.ts
 │   ├── services/
-│   │   ├── flowEngine.ts         ← core state machine
+│   │   ├── flowEngine.ts     ← core state machine
 │   │   └── conversationService.ts
 │   ├── models/
 │   │   ├── Module.ts
@@ -283,9 +279,13 @@ conversation-flow-ts/
 │       └── seed.ts
 ├── tests/
 │   └── flowEngine.test.ts
-├── logs/                         ← created at runtime
-├── dist/                         ← TypeScript build output
+├── logs/                     ← created at runtime by the app container
+├── dist/                     ← TypeScript build output (generated, not committed)
+├── Dockerfile                ← multi-stage build; also used by the seeder
+├── docker-compose.yml        ← runs all 4 services with one command
+├── .env                      ← environment variables (pre-filled with safe defaults)
 ├── .env.example
+├── .dockerignore
 ├── .gitignore
 ├── jest.config.json
 ├── tsconfig.json
@@ -296,28 +296,99 @@ conversation-flow-ts/
 
 ---
 
-## Seed Data
+## Running with Docker
 
-The seed script creates a sample multi-module onboarding flow:
+This is the recommended way to run the project. A single command starts everything:
+MongoDB, the seeder, the API server, and a Mongo Express DB browser.
 
-- Module: `onboarding`
-- Questions:
-  - Role selection
-  - Language selection
-- Demonstrates:
-  - Checkpoints
-  - Inter-module navigation
-  - Terminal flows
+### Prerequisites
 
-Run:
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine + Compose plugin)
+
+### Start everything
 
 ```bash
-npm run seed
+# Configure environment
+cp .env.example .env
+
+docker compose up --build
 ```
+
+That's it. Docker will automatically:
+
+1. Pull MongoDB 7 and Mongo Express images
+2. Build the app image (compiles TypeScript inside the container)
+3. Start MongoDB and wait until it's healthy
+4. Run the seeder — inserts the sample two-module flow, then exits
+5. Start the API server (only after the seeder completes successfully)
+6. Start Mongo Express for DB browsing
+
+### Access points
+
+| Service           | URL                          | Notes                              |
+| ----------------- | ---------------------------- | ---------------------------------- |
+| **API**           | http://localhost:3000        | Main application                   |
+| **Health check**  | http://localhost:3000/health | Should return `{ "status": "ok" }` |
+| **Mongo Express** | http://localhost:8081        | Login: `admin` / `admin123`        |
+
+### Useful commands
+
+```bash
+# Start all services (detached — runs in background)
+docker compose up --build -d
+
+# View live logs
+docker compose logs -f
+
+# View logs for a specific service only
+docker compose logs -f app
+docker compose logs -f seeder
+
+# Stop all containers (preserves DB data)
+docker compose down
+
+# Stop and wipe all data (full clean slate)
+docker compose down -v
+
+# Rebuild and restart only the app (after code changes)
+docker compose up --build app
+
+# Open a shell inside the running app container
+docker compose exec app sh
+```
+
+### Environment variables
+
+All defaults are pre-configured in `.env` and work out of the box.
+Edit `.env` to customise ports, credentials, or log levels:
+
+```env
+APP_PORT=3000          # API port on your host machine
+ME_PORT=8081           # Mongo Express port on your host machine
+
+MONGO_ROOT_USER=admin          # MongoDB root user (admin tasks only)
+MONGO_ROOT_PASSWORD=secret
+MONGO_APP_USER=cfuser          # Least-privilege app user
+MONGO_APP_PASSWORD=cfpassword
+
+LOG_LEVEL=info         # debug | info | warn | error
+```
+
+### Docker services explained
+
+| Container          | Image                 | Role                                           |
+| ------------------ | --------------------- | ---------------------------------------------- |
+| `cf_mongo`         | `mongo:7.0`           | Database; persists data in a named volume      |
+| `cf_seeder`        | App image             | Runs `seed.js` once on first start, then exits |
+| `cf_app`           | App image             | API server; waits for seeder to finish         |
+| `cf_mongo_express` | `mongo-express:1.0.2` | Web UI for browsing the DB                     |
+
+The seeder is **idempotent** — if you restart without `down -v`, it detects existing
+data and exits immediately without re-seeding.
 
 ---
 
-## Running the Project
+## Running Locally (without Docker)
 
 ### Prerequisites
 
@@ -332,76 +403,68 @@ npm install
 
 # 2. Configure environment
 cp .env.example .env
-# Edit .env — update MONGODB_URI if needed
+# Edit .env — set MONGODB_URI to your local MongoDB
 
 # 3. Create logs directory
 mkdir -p logs
 
-# 4. Seed sample data (two-module onboarding flow)
+# 4. Seed sample data
 npm run seed
 
-# 5. Start development server (ts-node-dev with hot reload)
+# 5. Start with hot reload
 npm run dev
 
-# 6. Or build and run compiled JS
-npm run build
-npm start
+# 6. Or build and run compiled output
+npm run build && npm start
 ```
 
-### Quick Smoke Test
-
-```bash
-# Start onboarding module
-curl -s -X POST http://localhost:3000/api/v1/conversations/start \
-  -H "Content-Type: application/json" \
-  -d '{"userId":"507f1f77bcf86cd799439011","moduleSlug":"onboarding"}' | jq .
-
-# Answer as "developer"
-curl -s -X POST http://localhost:3000/api/v1/conversations/answer \
-  -H "Content-Type: application/json" \
-  -d '{"userId":"507f1f77bcf86cd799439011","optionKey":"developer"}' | jq .
-
-# Go back
-curl -s -X POST http://localhost:3000/api/v1/conversations/back \
-  -H "Content-Type: application/json" \
-  -d '{"userId":"507f1f77bcf86cd799439011"}' | jq .
-
-# Test a deep link (valid after answering once)
-curl -s "http://localhost:3000/api/v1/conversations/deep-link?userId=507f1f77bcf86cd799439011&moduleSlug=onboarding&questionSlug=role" | jq .
-
-# View history
-curl -s "http://localhost:3000/api/v1/conversations/history?userId=507f1f77bcf86cd799439011" | jq .
-
-# Health check
-curl -s http://localhost:3000/health | jq .
-```
-
-### Run Tests
+### Run tests
 
 ```bash
 npm test
 ```
 
-> Tests require a running MongoDB instance. The default test DB is `mongodb://localhost:27017/cf_test`.
-> Set `MONGODB_URI` in your environment to override.
+> Tests require a running MongoDB instance. Default: `mongodb://localhost:27017/cf_test`.
+> Override with the `MONGODB_URI` environment variable.
 
 ---
 
 ## API Testing
 
-You can test all APIs using the provided Postman collection.
+### Quick smoke test (curl)
 
-### Steps:
+Run these in order after `docker compose up --build`:
 
-1. Import the collection JSON file into Postman
-2. Set base URL: http://localhost:3000
-3. Run requests in sequence:
+```bash
+# 1. Start the onboarding module
+curl -s -X POST http://localhost:3000/api/v1/conversations/start \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"507f1f77bcf86cd799439011","moduleSlug":"onboarding"}' | jq .
 
-- Start conversation
-- Answer question
-- Navigate back
-- View history
+# 2. Answer as "developer"
+curl -s -X POST http://localhost:3000/api/v1/conversations/answer \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"507f1f77bcf86cd799439011","optionKey":"developer"}' | jq .
 
-### File:
+# 3. Get current question
+curl -s "http://localhost:3000/api/v1/conversations/current?userId=507f1f77bcf86cd799439011" | jq .
 
-`postman/postman_collection.json`
+# 4. Go back to the previous question
+curl -s -X POST http://localhost:3000/api/v1/conversations/back \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"507f1f77bcf86cd799439011"}' | jq .
+
+# 5. Resolve a deep link (valid — role was already answered)
+curl -s "http://localhost:3000/api/v1/conversations/deep-link?userId=507f1f77bcf86cd799439011&moduleSlug=onboarding&questionSlug=role" | jq .
+
+# 6. View full conversation history
+curl -s "http://localhost:3000/api/v1/conversations/history?userId=507f1f77bcf86cd799439011" | jq .
+
+# 7. Health check
+curl -s http://localhost:3000/health | jq .
+```
+
+### Postman
+
+Import `postman/postman_collection.json` into Postman and set the base URL to
+`http://localhost:3000`. Run the requests in sequence to walk through a full conversation flow.
